@@ -1,0 +1,229 @@
+
+================================================================================
+                    LIBS ELEMENT IDENTIFICATION PIPELINE
+                         Visual Overview & Flow
+================================================================================
+
+
+                         RAW SPECTRAL DATA
+                              |
+                              v
+    +----------------------------------------------------------+
+    |                  1. DATA PREPROCESSING                    |
+    +----------------------------------------------------------+
+    |                                                          |
+    |   Sample Data ----+                                      |
+    |                   |                                      |
+    |                   v                                      |
+    |   Background  --> [-] --> Background-Subtracted Signal   |
+    |   Data                                                   |
+    |                          |                               |
+    |                          v                               |
+    |               +---------------------+                    |
+    |               |  ALS BASELINE       |                    |
+    |               |  CORRECTION         |                    |
+    |               |                     |                    |
+    |               |  lambda = 1e7       |                    |
+    |               |  p = 0.001          |                    |
+    |               +---------------------+                    |
+    |                          |                               |
+    |                          v                               |
+    |               Baseline-Corrected Spectrum                |
+    +----------------------------------------------------------+
+                              |
+                              v
+    +----------------------------------------------------------+
+    |                2. UNIQUE PEAK ANALYSIS                    |
+    +----------------------------------------------------------+
+    |                                                          |
+    |   KEY INSIGHT: Each standard is doped with a DIFFERENT   |
+    |   element. The doped element's peaks should appear       |
+    |   MUCH STRONGER in that standard compared to others.     |
+    |                                                          |
+    |   For each standard:                                     |
+    |     1. Find peaks (prominence > 10, intensity > 20)      |
+    |     2. Compare intensity at same wavelength in OTHER     |
+    |        standards                                         |
+    |     3. Keep peaks that are >= 2x stronger than in others |
+    |                                                          |
+    |   Parameters:                                            |
+    |   - ratio_threshold = 2.0 (must be 2x stronger)          |
+    |   - min_intensity = 20 (absolute minimum)                |
+    |   - prominence_threshold = 10                            |
+    |                                                          |
+    +----------------------------------------------------------+
+                              |
+                              v
+    +----------------------------------------------------------+
+    |           3. REFERENCE DATABASE MATCHING                  |
+    +----------------------------------------------------------+
+    |                                                          |
+    |   Reference: 11,665 spectral lines from LIBS database    |
+    |   Constrained to TARGET + MATRIX elements: ~1,600 lines  |
+    |   Tolerance: 0.35 nm (accounts for plasma broadening)    |
+    |                                                          |
+    |   TARGET_ELEMENTS (heavy metals we're looking for):      |
+    |     Cd, Cu, Zn, Cr, Ni, As, Hg, Pb (I and II states)    |
+    |                                                          |
+    |   MATRIX_ELEMENTS (common in organic samples):           |
+    |     C, H, O, N, K, Ca, Mg, Na, Fe (I and II states)     |
+    |                                                          |
+    |   For each unique peak:                                  |
+    |     - Find reference lines within tolerance              |
+    |     - Best match = highest reference intensity           |
+    |                                                          |
+    +----------------------------------------------------------+
+                              |
+                              v
+    +----------------------------------------------------------+
+    |              4. ELEMENT IDENTIFICATION                    |
+    +----------------------------------------------------------+
+    |                                                          |
+    |   SCORING: For each candidate element:                   |
+    |     score = n_matches * avg_ratio                        |
+    |                                                          |
+    |   CONFIDENCE LEVELS:                                     |
+    |     HIGH:   >= 3 unique peaks match same element         |
+    |     MEDIUM: 2 peaks match OR max_ratio > 10x             |
+    |     LOW:    Single weak match                            |
+    |                                                          |
+    +----------------------------------------------------------+
+
+
+================================================================================
+                         RESULTS SUMMARY
+================================================================================
+
+    +----------------------------------------------------------+
+    | Standard    | Element | Confidence | Evidence            |
+    +----------------------------------------------------------+
+    | StandardA   | Cr I    | HIGH       | 11 peaks, 13.9x     |
+    | StandardB   | Cu II   | MEDIUM     | 1 peak, 49.2x       |
+    | StandardC   | Zn I    | HIGH       | 8 peaks, 178.6x     |
+    | StandardD   | None    | NO_SIGNAL  | (blank/control)     |
+    +----------------------------------------------------------+
+
+
+================================================================================
+                     WHY UNIQUE PEAK ANALYSIS?
+================================================================================
+
+    Previous Approach (FAILED):
+    --------------------------
+    Assumed all standards had SAME element at INCREASING concentrations
+    (A < B < C < D). Used regression to validate linear intensity increase.
+
+    PROBLEM: Each standard has a DIFFERENT doped element!
+
+    New Approach (SUCCESS):
+    ----------------------
+    Find peaks that are UNIQUE to each standard - much stronger in one
+    standard compared to all others.
+
+    Example for Standard C (Zinc):
+
+         Standard A    Standard B    Standard C    Standard D
+    481nm    18            7            2166           11
+    472nm     7            8            1303            8
+    468nm     3            3             523            3
+                                          |
+                         HUGE spike only in C = Zinc's signature!
+
+
+================================================================================
+                         PROJECT STRUCTURE
+================================================================================
+
+    tryouts/
+    ├── main.py                    # Main analysis script (imports from package)
+    ├── main_old.py                # Legacy monolithic version (backup)
+    ├── analysis_pipeline.txt      # This documentation file
+    │
+    ├── libs_analysis/             # Modular analysis package
+    │   ├── __init__.py            # Package exports
+    │   ├── baseline.py            # ALS baseline correction
+    │   ├── data_io.py             # Data loading and parsing
+    │   ├── peak_detection.py      # Peak finding with FWHM validation
+    │   ├── element_matching.py    # Reference matching, element lists
+    │   ├── unique_peak_analysis.py# Core identification algorithm
+    │   └── plotting.py            # Visualization functions
+    │
+    ├── data/
+    │   ├── reference/             # Spectral line reference database
+    │   └── standards/             # Standard sample data
+    │       ├── StandardA/
+    │       ├── StandardB/
+    │       ├── StandardC/
+    │       └── StandardD/         # (no signal - blank/control)
+    │
+    └── plots/
+        └── 10_identification_summary.png  # Visual results
+
+
+================================================================================
+                         USAGE
+================================================================================
+
+    Run the analysis:
+
+        python main.py
+
+    Or with uv:
+
+        uv run python main.py
+
+    Output:
+    - Console: Detailed analysis results and confidence levels
+    - plots/10_identification_summary.png: Visual summary
+
+
+================================================================================
+                     MODULE DESCRIPTIONS
+================================================================================
+
+    baseline.py
+    -----------
+    - als_baseline(): Core ALS algorithm
+    - apply_als_baseline_correction(): Wrapper for spectrum correction
+
+    data_io.py
+    ----------
+    - parse_spectral_file(): Parse spectrometer output files
+    - load_standard_data(): Load and average sample + background
+    - load_reference_spectral_lines(): Load element reference database
+
+    peak_detection.py
+    -----------------
+    - find_peaks(): Basic local maximum detection
+    - find_peaks_with_shape_validation(): With FWHM check
+    - calculate_fwhm(): Full width at half maximum
+
+    element_matching.py
+    -------------------
+    - match_peaks_to_elements(): Compare peaks to reference
+    - create_constrained_reference(): Filter to target elements
+    - TARGET_ELEMENTS: Heavy metals of interest
+    - MATRIX_ELEMENTS: Common organic matrix elements
+
+    unique_peak_analysis.py
+    -----------------------
+    - find_unique_peaks_per_standard(): Find peaks unique to each standard
+    - match_unique_peaks_to_elements(): Identify dominant element
+
+    plotting.py
+    -----------
+    - create_identification_summary_plot(): Multi-panel results figure
+    - plot_spectrum_with_peaks(): Single spectrum visualization
+
+
+================================================================================
+                         FUTURE IMPROVEMENTS
+================================================================================
+
+    [ ] Add uncertainty estimates to identifications
+    [ ] Implement peak deconvolution for overlapping lines
+    [ ] Add export to CSV for identified elements
+    [ ] Create interactive visualization with zoom
+    [ ] Add quantitative analysis (concentration estimation)
+
+================================================================================
